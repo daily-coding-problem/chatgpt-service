@@ -1,11 +1,22 @@
-# ChatGPT Service
-[![License: PolyForm Shield 1.0.0](https://img.shields.io/badge/License-PolyForm%20Shield%201.0.0-blue.svg)](https://polyformproject.org/licenses/shield/1.0.0/)
+<h1>
+  <img src="brand/logo.svg" width="44" height="44" align="absmiddle" alt=""> ChatGPT Service
+</h1>
 
-![Docker](https://img.shields.io/badge/-Docker-2496ED?style=flat-square&logo=Docker&logoColor=white)
-![Linux](https://img.shields.io/badge/-Linux-FCC624?style=flat-square&logo=linux&logoColor=black)
-![Spring](https://img.shields.io/badge/-Spring-6DB33F?style=flat-square&logo=spring&logoColor=white)
+<p>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="brand/banner.png">
+    <img src="brand/banner.gif" width="800" alt="ChatGPT Service, a Spring Boot API in front of OpenAI: the requests it takes to send a message, continue a chat and make an image.">
+  </picture>
+</p>
 
-![chatgpt-service](https://socialify.git.ci/daily-coding-problem/chatgpt-service/image?language=1&forks=1&issues=1&name=1&owner=1&pattern=Circuit+Board&pulls=1&stargazers=1&theme=Dark)
+<p>
+  <a href="src/main/java"><img src="https://img.shields.io/badge/Java%2022-code-DDD7F4?style=flat-square&labelColor=211B42&logo=openjdk&logoColor=DDD7F4" alt="Written in Java 22"></a>
+  <a href="pom.xml"><img src="https://img.shields.io/badge/Spring%20Boot%203-server-DDD7F4?style=flat-square&labelColor=211B42&logo=springboot&logoColor=DDD7F4" alt="Runs on Spring Boot 3"></a>
+  <a href="pom.xml"><img src="https://img.shields.io/badge/Maven-build-DDD7F4?style=flat-square&labelColor=211B42&logo=apachemaven&logoColor=DDD7F4" alt="Built with Maven"></a>
+  <a href="Dockerfile"><img src="https://img.shields.io/badge/Docker-run-DDD7F4?style=flat-square&labelColor=211B42&logo=docker&logoColor=DDD7F4" alt="Runs in Docker"></a>
+  <a href=".flox/env/manifest.toml"><img src="https://img.shields.io/badge/Flox-dev%20env-DDD7F4?style=flat-square&labelColor=211B42" alt="Developed and checked with Flox"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/PolyForm%20Shield%201.0.0-license-DDD7F4?style=flat-square&labelColor=211B42" alt="PolyForm Shield 1.0.0 license"></a>
+</p>
 
 ChatGPT Service is a modular service that exposes an API to interact with ChatGPT.
 
