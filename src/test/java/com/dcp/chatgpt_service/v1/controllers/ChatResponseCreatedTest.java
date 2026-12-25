@@ -36,21 +36,23 @@ public class ChatResponseCreatedTest {
 			new ChatGPTServiceImpl(new ChatGPTProperties(), new ChatGPTRestClient(restTemplate)))).build();
 	}
 
+	/** sendChatRequest answers through chat completions, so its mocked reply is a chat completion with the same created time. */
 	@Test
 	public void completionKeepsCreatedAsUnixSeconds() throws Exception {
-		openAI.expect(requestTo("https://api.openai.com/v1/completions")).andRespond(withSuccess("""
+		openAI.expect(requestTo("https://api.openai.com/v1/chat/completions")).andRespond(withSuccess("""
 			{
-			  "id": "cmpl-uqkvlQyYK7bGYrRHQ0eXlWi7",
-			  "object": "text_completion",
+			  "id": "chatcmpl-uqkvlQyYK7bGYrRHQ0eXlWi7",
+			  "object": "chat.completion",
 			  "created": 1589478378,
-			  "model": "gpt-3.5-turbo-instruct",
-			  "system_fingerprint": "fp_44709d6fcb",
+			  "model": "gpt-5.6-terra",
 			  "choices": [
 			    {
-			      "text": "\\n\\nThis is indeed a test",
 			      "index": 0,
-			      "logprobs": null,
-			      "finish_reason": "length"
+			      "message": {
+			        "role": "assistant",
+			        "content": "This is indeed a test"
+			      },
+			      "finish_reason": "stop"
 			    }
 			  ],
 			  "usage": {
@@ -64,13 +66,13 @@ public class ChatResponseCreatedTest {
 		service.perform(post("/api/v1/chatgpt/sendChatRequest")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-					{"model": "gpt-3.5-turbo-instruct", "prompt": "Say this is a test"}
+					{"model": "gpt-5.6-terra", "prompt": "Say this is a test"}
 					"""))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.created").value(1589478378));
+			.andExpect(jsonPath("$.created").value(1589478378))
+			.andExpect(jsonPath("$.choices[0].text").value("This is indeed a test"));
 	}
 
-	/** The example's choices are left out because ChatRole does not accept their lower-case role. */
 	@Test
 	public void chatCompletionKeepsCreatedAsUnixSeconds() throws Exception {
 		openAI.expect(requestTo("https://api.openai.com/v1/chat/completions")).andRespond(withSuccess("""
@@ -79,6 +81,16 @@ public class ChatResponseCreatedTest {
 			  "object": "chat.completion",
 			  "created": 1741569952,
 			  "model": "gpt-6.2-sol",
+			  "choices": [
+			    {
+			      "index": 0,
+			      "message": {
+			        "role": "assistant",
+			        "content": "Hello! How can I assist you today?"
+			      },
+			      "finish_reason": "stop"
+			    }
+			  ],
 			  "usage": {
 			    "prompt_tokens": 19,
 			    "completion_tokens": 10,

@@ -114,6 +114,7 @@ final class OpenAiStandIn implements AutoCloseable {
 		return new Reply(200, json(Map.of(
 			"id", "chatcmpl-standin",
 			"object", "chat.completion",
+			"created", CREATED_UNIX_SECONDS,
 			"model", model,
 			"choices", List.of(Map.of(
 				"index", 0,
