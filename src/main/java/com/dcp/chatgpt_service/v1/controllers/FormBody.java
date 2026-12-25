@@ -23,7 +23,10 @@ final class FormBody {
 	 */
 	private static final Pattern ENCODED = Pattern.compile("(?:[\\w.~*!'()+-]|%\\p{XDigit}{2})*+");
 
-	/** Encoding turns a space into a plus. In a text with no field name, these are taken as typed, as in 2+2 and C++. */
+	/**
+	 * Encoding turns a space into a plus. In a text with no field name, these are taken as typed, as in 2+2 and C++,
+	 * because plain text is what curl -d sends. An encoded "Chapter 1 2" is the same bytes and keeps its pluses too.
+	 */
 	private static final Pattern TYPED_PLUS = Pattern.compile("\\d\\+\\d|\\+\\+|^\\+|\\+$");
 
 	private final String body;
@@ -37,11 +40,19 @@ final class FormBody {
 	/**
 	 * Call this before anything asks the request for a parameter: the server then parses the body as a form, which
 	 * uses it up and loses the text as it was sent. Spring's @RequestBody does so for this content type.
+	 *
+	 * @param maxBytes the server's own limit for a form, which it applies only when it parses one; negative for none.
+	 *                 A longer body gets the 400 that a form the server refused to parse ends in.
 	 */
-	static FormBody read(HttpServletRequest request) throws IOException {
+	static FormBody read(HttpServletRequest request, long maxBytes) throws IOException {
 		Charset named = MediaType.parseMediaType(request.getContentType()).getCharset();
 		Charset charset = named != null ? named : StandardCharsets.UTF_8;
-		return new FormBody(new String(request.getInputStream().readAllBytes(), charset), charset);
+		int most = maxBytes < 0 ? Integer.MAX_VALUE : (int) Math.min(maxBytes + 1, Integer.MAX_VALUE);
+		byte[] bytes = request.getInputStream().readNBytes(most);
+		if (maxBytes >= 0 && bytes.length > maxBytes) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The form is larger than " + maxBytes + " bytes.");
+		}
+		return new FormBody(new String(bytes, charset), charset);
 	}
 
 	/** The named field, or the whole body when it is not a form with that field. */
@@ -57,16 +68,20 @@ final class FormBody {
 		return text;
 	}
 
-	/** The named field, or null when the body lacks it or is a text that happens to contain & or =. */
+	/** The named field, empty when it has no value, or null when the body lacks it or is a text that happens to contain & or =. */
 	String field(String name) {
+		// Otherwise the text "prompt" would be a prompt field with no value.
+		if (!body.contains("=")) {
+			return null;
+		}
 		String value = null;
 		for (String part : body.split("&")) {
-			int equals = part.indexOf('=');
-			if (equals < 1 || !ENCODED.matcher(part.substring(0, equals)).matches()) {
+			String[] field = part.split("=", 2);
+			if (part.startsWith("=") || !ENCODED.matcher(field[0]).matches()) {
 				return null;
 			}
-			if (value == null && part.substring(0, equals).equals(name)) {
-				value = decode(part.substring(equals + 1));
+			if (value == null && decode(field[0]).equals(name)) {
+				value = field.length == 2 ? decode(field[1]) : "";
 			}
 		}
 		return value;

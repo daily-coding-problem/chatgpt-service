@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 public class FormPostTest {
 
+	private static final int MAX_FORM_BYTES = 200 * 1024;
 	private static final OpenAiStandIn OPEN_AI = startStandIn();
 	private static final HttpClient CLIENT = HttpClient.newHttpClient();
 
@@ -39,6 +40,7 @@ public class FormPostTest {
 
 	@DynamicPropertySource
 	static void callTheStandIn(DynamicPropertyRegistry registry) {
+		registry.add("server.tomcat.max-http-form-post-size", () -> MAX_FORM_BYTES + "B");
 		registry.add("chatgpt.api-key", () -> OpenAiStandIn.API_KEY);
 		registry.add("chatgpt.multi.url", () -> OPEN_AI.baseUrl() + "/v1/chat/completions");
 		registry.add("chatgpt.image.url", () -> OPEN_AI.baseUrl() + "/v1/images/generations");
@@ -62,6 +64,7 @@ public class FormPostTest {
 		"What's 2+2=4 & 50% off? naïve 灯台",
 		"C++",
 		"2+2",
+		"prompt",
 		"E=mc2",
 		"Explain x=1&prompt=2&message=3 in a URL",
 		"First line\nSecond line\n",
@@ -93,6 +96,46 @@ public class FormPostTest {
 		assertBothRoutesSend(typed, "prompt=" + typed.replace(" ", "+"), "message=" + typed.replace(" ", "%20"));
 	}
 
+	/** As servers parse a form: an empty part is skipped, and a name alone is a field with no value. */
+	@ParameterizedTest
+	@ValueSource(strings = {
+		"prompt=A+lighthouse&&quality=high",
+		"&prompt=A+lighthouse&quality=high&",
+		"prompt=A+lighthouse&quality=high&flag",
+		"flag&quality=high&prompt=A+lighthouse",
+	})
+	public void emptyPartsAndFieldsWithoutAValueLeaveTheOtherFieldsReadable(String body) throws Exception {
+		assertEquals(200, post("generateImage", body));
+
+		assertEquals(List.of("A lighthouse"), textAt("/prompt", OPEN_AI.imageBodies()));
+		assertEquals(List.of("high"), textAt("/quality", OPEN_AI.imageBodies()));
+	}
+
+	@Test
+	public void encodedFieldNamesAreRecognized() throws Exception {
+		assertEquals(200, post("generateImage", "%70rompt=A+lighthouse&%71uality=high"));
+		assertEquals(200, post("sendMessage", "%6Dessage=Hello+there"));
+
+		assertEquals(List.of("A lighthouse"), textAt("/prompt", OPEN_AI.imageBodies()));
+		assertEquals(List.of("high"), textAt("/quality", OPEN_AI.imageBodies()));
+		assertEquals(List.of("Hello there"), textAt("/messages/0/content", OPEN_AI.chatBodies()));
+	}
+
+	/** The limit is the one the server is configured with, and the answer is the one generateImages gives such a form. */
+	@Test
+	public void aFormOverTheServersLimitIsRefusedBeforeCallingOpenAi() throws Exception {
+		String atTheLimit = "a".repeat(MAX_FORM_BYTES);
+
+		assertBothRoutesSend(atTheLimit, atTheLimit, atTheLimit);
+		forgetEarlierRequests();
+
+		assertEquals(400, post("generateImage", atTheLimit + "a"));
+		assertEquals(400, post("sendMessage", atTheLimit + "a"));
+		assertEquals(400, post("generateImages?n=1&size=LARGE&format=BASE64", "prompt=" + atTheLimit));
+		assertEquals(List.of(), OPEN_AI.imageBodies());
+		assertEquals(List.of(), OPEN_AI.chatBodies());
+	}
+
 	@Test
 	public void theCharacterSetTheCallerNamesIsUsed() throws Exception {
 		assertEquals(200, post("sendMessage", "message=na%EFve", "application/x-www-form-urlencoded; charset=ISO-8859-1"));
@@ -110,7 +153,7 @@ public class FormPostTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"", "prompt=&message="})
+	@ValueSource(strings = {"", "prompt=&message=", "prompt&message&quality=high"})
 	public void aFormWithoutTextIsRefusedBeforeCallingOpenAi(String body) throws Exception {
 		assertEquals(400, post("generateImage", body));
 		assertEquals(400, post("sendMessage", body));
