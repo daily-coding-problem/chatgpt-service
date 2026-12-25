@@ -22,11 +22,3 @@ services:
         - .env
     networks:
         - dcp
-
-  github-action-maven-test:
-    build:
-        context: .
-        dockerfile: .github/workflows/Dockerfile
-    env_file:
-        - .env
-    command: [ "mvn", "test", "-Dspring.profiles.active=test" ]
