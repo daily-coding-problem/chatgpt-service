@@ -13,9 +13,9 @@ import org.springframework.stereotype.Component;
 public class ChatGPTProperties {
 	private String apiKey = "";
 
-	private String url = "https://api.openai.com/v1/completions";
+	private String model = Models.CHAT.getModel();
 
-	private String model = Models.GPT3.getModel();
+	private String reasoningEffort = "none";
 
 	private Integer maxTokens = 500;
 

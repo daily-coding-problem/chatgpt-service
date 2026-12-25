@@ -15,6 +15,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class ImageRequest {
+	private String model;
+
 	private String prompt;
 	private Integer n;
 	private String size;

@@ -23,11 +23,10 @@ public class MultiChatRequest {
 	private List<MultiChatMessage> messages;
 
 	/**
-	 * The maximum number of tokens to generate in the completion.
-	 * The token count of your prompt plus max_tokens cannot exceed the model's context length.
-	 * Most models have a context length of 2048 tokens (except for the newest models, which support 4096).
+	 * The maximum number of tokens to generate, including reasoning tokens, sent as max_completion_tokens.
+	 * OpenAI deprecates max_tokens, and some reasoning models reject it.
 	 */
-	@JsonProperty("max_tokens")
+	@JsonProperty("max_completion_tokens")
 	private Integer maxTokens;
 
 	private Double temperature;
@@ -51,6 +50,13 @@ public class MultiChatRequest {
 	private Map<String, Integer> logitBias;
 
 	private String user;
+
+	/**
+	 * How much the model reasons before answering, sent as reasoning_effort. "none" is the lowest value
+	 * gpt-5.6-terra accepts, and leaves the whole output limit for the reply.
+	 */
+	@JsonProperty("reasoning_effort")
+	private String reasoningEffort;
 
 	public MultiChatRequest(String model, List<MultiChatMessage> messages, Integer maxTokens, Double temperature, Double topP) {
 		this.model = model;
