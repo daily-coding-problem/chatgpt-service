@@ -1,5 +1,6 @@
 package com.dcp.chatgpt_service.v1.controllers;
 
+import com.dcp.chatgpt_service.v1.exceptions.UnsupportedSettingException;
 import com.dcp.chatgpt_service.v1.models.ChatRequest;
 import com.dcp.chatgpt_service.v1.models.ChatResponse;
 import com.dcp.chatgpt_service.v1.models.chat.MultiChatMessage;
@@ -10,6 +11,8 @@ import com.dcp.chatgpt_service.v1.models.image.ImageSize;
 import com.dcp.chatgpt_service.v1.services.ChatGPTService;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -51,8 +54,9 @@ public class ChatGPTControllerImpl implements ChatGPTController {
 
 	@PostMapping("/generateImage")
 	@Override
-	public ResponseEntity<String> generateImage(@RequestBody String prompt) {
-		return ResponseEntity.ok(chatGPTService.generateImage(prompt));
+	public ResponseEntity<String> generateImage(@RequestBody String prompt,
+												@RequestParam(required = false) String quality) {
+		return ResponseEntity.ok(chatGPTService.generateImage(prompt, quality));
 	}
 
 	@PostMapping("/generateImages")
@@ -60,7 +64,14 @@ public class ChatGPTControllerImpl implements ChatGPTController {
 	public ResponseEntity<List<String>> generateImages(@RequestParam String prompt,
 													   @RequestParam Integer n,
 													   @RequestParam ImageSize size,
-													   @RequestParam ImageFormat format) {
-		return ResponseEntity.ok(chatGPTService.generateImage(prompt, n, size, format));
+													   @RequestParam ImageFormat format,
+													   @RequestParam(required = false) String quality) {
+		return ResponseEntity.ok(chatGPTService.generateImage(prompt, n, size, format, quality));
+	}
+
+	/** Spring leaves exception messages out of error responses, so the reason is returned here. */
+	@ExceptionHandler(UnsupportedSettingException.class)
+	public ProblemDetail refuseSetting(UnsupportedSettingException exception) {
+		return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
 	}
 }

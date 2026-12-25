@@ -22,10 +22,12 @@ public interface ChatGPTController {
 
 	ResponseEntity<MultiChatResponse> multiChatRequest(@RequestBody MultiChatRequest multiChatRequest);
 
-	ResponseEntity<String> generateImage(@RequestBody String prompt);
+	ResponseEntity<String> generateImage(@RequestBody String prompt,
+										 @RequestParam(required = false) String quality);
 
 	ResponseEntity<List<String>> generateImages(@RequestParam String prompt,
 												@RequestParam Integer n,
 												@RequestParam ImageSize size,
-												@RequestParam ImageFormat format);
+												@RequestParam ImageFormat format,
+												@RequestParam(required = false) String quality);
 }

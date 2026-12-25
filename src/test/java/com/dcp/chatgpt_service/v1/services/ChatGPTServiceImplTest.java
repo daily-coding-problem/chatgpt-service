@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -64,6 +65,16 @@ public class ChatGPTServiceImplTest {
 
 		assertEquals(OpenAiStandIn.CHAT_REPLY, response.getChoices().getFirst().getText());
 		assertEquals("gpt-5.6-terra", openAi.chatBodies().getFirst().path("model").asText());
+		assertEquals("none", openAi.chatBodies().getFirst().path("reasoning_effort").asText());
+	}
+
+	/** Intent: a model the caller names is not sent an effort it refuses (OpenAI: GPT-6.2 Sol rejects none). */
+	@Test
+	public void sendChatRequestLeavesReasoningEffortToOpenAiForAModelTheCallerNames() {
+		ChatResponse response = service.sendChatRequest(new ChatRequest("gpt-6.2-sol", "Say hello", 500, null, null));
+
+		assertEquals(OpenAiStandIn.CHAT_REPLY, response.getChoices().getFirst().getText());
+		assertFalse(openAi.chatBodies().getFirst().has("reasoning_effort"));
 	}
 
 	@Test
@@ -106,9 +117,28 @@ public class ChatGPTServiceImplTest {
 		assertEquals(List.of(), openAi.imageBodies());
 	}
 
+	/** Intent: an image request naming no quality is sent at low quality, and a named quality is passed on. */
+	@Test
+	public void imageRequestsNamingNoQualityAreSentAtLowQuality() {
+		service.generateImage("A fox in snow");
+		service.generateImage("A fox in snow", 1, ImageSize.LARGE, ImageFormat.BASE64);
+		service.generateImageResponse(new ImageRequest("gpt-image-2.6-flare", "A fox in snow", 1, null, "", null, null));
+
+		assertEquals(List.of("low", "low", "low"), openAi.imageBodies().stream().map(body -> body.path("quality").asText()).toList());
+	}
+
+	@Test
+	public void imageRequestsKeepTheQualityTheCallerNames() {
+		service.generateImage("A fox in snow", "high");
+		service.generateImage("A fox in snow", 1, ImageSize.LARGE, ImageFormat.BASE64, "auto");
+		service.generateImageResponse(new ImageRequest("gpt-image-2.6-flare", "A fox in snow", 1, null, "medium", null, null));
+
+		assertEquals(List.of("high", "auto", "medium"), openAi.imageBodies().stream().map(body -> body.path("quality").asText()).toList());
+	}
+
 	@Test
 	public void standInRefusesASizeTheImageModelDoesNotAccept() {
-		ImageRequest request = new ImageRequest("gpt-image-2.6-flare", "A fox in snow", 1, "256x256", null, null);
+		ImageRequest request = new ImageRequest("gpt-image-2.6-flare", "A fox in snow", 1, "256x256", null, null, null);
 
 		assertThrows(HttpClientErrorException.class, () -> service.generateImageResponse(request));
 	}
@@ -122,7 +152,7 @@ public class ChatGPTServiceImplTest {
 
 	@Test
 	public void imageCreatedTimeIsReadAsUnixSeconds() {
-		ImageResponse response = service.generateImageResponse(new ImageRequest("gpt-image-2.6-flare", "A fox in snow", 1, null, null, null));
+		ImageResponse response = service.generateImageResponse(new ImageRequest("gpt-image-2.6-flare", "A fox in snow", 1, null, null, null, null));
 
 		assertEquals(Instant.parse("2026-01-01T00:00:00Z"), response.getCreated());
 	}

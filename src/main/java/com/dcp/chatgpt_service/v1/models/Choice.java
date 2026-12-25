@@ -7,7 +7,8 @@ import lombok.Data;
 public class Choice {
 	private String text;
 	private Integer index;
-	private String logprobs;
+	/** As chat completions returns it. */
+	private Object logprobs;
 
 	@JsonProperty("finish_reason")
 	private String finishReason;

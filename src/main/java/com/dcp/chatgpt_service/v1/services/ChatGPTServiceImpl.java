@@ -2,6 +2,7 @@ package com.dcp.chatgpt_service.v1.services;
 
 import com.dcp.chatgpt_service.v1.config.ChatGPTProperties;
 import com.dcp.chatgpt_service.v1.exceptions.ChatGPTException;
+import com.dcp.chatgpt_service.v1.exceptions.UnsupportedSettingException;
 import com.dcp.chatgpt_service.v1.models.ChatRequest;
 import com.dcp.chatgpt_service.v1.models.ChatResponse;
 import com.dcp.chatgpt_service.v1.models.Choice;
@@ -26,6 +27,10 @@ import java.util.Objects;
 @Slf4j
 @Service
 public class ChatGPTServiceImpl implements ChatGPTService {
+
+	/** Settings whose answer has no place in the completions response shape, so it would be paid for and lost. */
+	private static final List<String> CHAT_ONLY_SETTINGS = List.of("audio", "function_call", "functions", "modalities", "tool_choice", "tools");
+	private static final String DEFAULT_IMAGE_QUALITY = "low";
 
 	private final ChatGPTProperties chatgptProperties;
 	private final ChatGPTRestClient chatGPTRestClient;
@@ -54,15 +59,42 @@ public class ChatGPTServiceImpl implements ChatGPTService {
 	/**
 	 * Takes the completions-shaped request the caller sends and answers it through chat completions, keeping
 	 * the completions response shape. The prompt becomes one user message, and the completions-only fields
-	 * (suffix, best_of, echo, logprobs) have no chat equivalent and are not sent.
+	 * (suffix, best_of, echo) have no chat equivalent and are not sent.
 	 */
 	@Override
 	public ChatResponse sendChatRequest(ChatRequest chatRequest) {
+		for (String name : CHAT_ONLY_SETTINGS) {
+			if (chatRequest.getOtherSettings().get(name) != null) {
+				throw new UnsupportedSettingException("sendChatRequest cannot return what " + name + " asks for; use multiChatRequest.");
+			}
+		}
+
 		List<MultiChatMessage> messages = List.of(new MultiChatMessage(ChatRole.USER, chatRequest.getPrompt()));
 		String model = Objects.requireNonNullElse(chatRequest.getModel(), chatgptProperties.getModel());
-		MultiChatRequest multiChatRequest = new MultiChatRequest(model, messages, chatRequest.getMaxTokens(), chatRequest.getTemperature(), chatRequest.getTopP());
-		multiChatRequest.setReasoningEffort(chatgptProperties.getReasoningEffort());
-		MultiChatResponse multiChatResponse = this.getResponse(multiChatRequest, MultiChatResponse.class, chatgptProperties.getMulti().getUrl());
+		Integer maxTokens = chatRequest.getMaxCompletionTokens() != null ? chatRequest.getMaxCompletionTokens() : chatRequest.getMaxTokens();
+		MultiChatRequest multiChatRequest = new MultiChatRequest(model, messages, maxTokens, chatRequest.getTemperature(), chatRequest.getTopP());
+		multiChatRequest.setN(chatRequest.getN());
+		multiChatRequest.setStream(chatRequest.getStream());
+		multiChatRequest.setStop(chatRequest.getStop());
+		multiChatRequest.setPresencePenalty(chatRequest.getPresencePenalty());
+		multiChatRequest.setFrequencyPenalty(chatRequest.getFrequencyPenalty());
+		multiChatRequest.setLogitBias(chatRequest.getLogitBias());
+		multiChatRequest.setUser(chatRequest.getUser());
+
+		// A completions request asks for log probabilities with their count; chat completions takes a switch and a count.
+		if (chatRequest.getLogprobs() != null) {
+			multiChatRequest.setOtherSetting("logprobs", true);
+			multiChatRequest.setOtherSetting("top_logprobs", chatRequest.getLogprobs());
+		}
+		chatRequest.getOtherSettings().forEach(multiChatRequest::setOtherSetting);
+
+		// Some models refuse the configured effort with a 400, so a model the caller chose keeps OpenAI's own default.
+		String reasoningEffort = chatRequest.getReasoningEffort();
+		if (reasoningEffort == null && model.equals(chatgptProperties.getModel())) {
+			reasoningEffort = chatgptProperties.getReasoningEffort();
+		}
+		multiChatRequest.setReasoningEffort(reasoningEffort);
+		MultiChatResponse multiChatResponse = this.multiChatRequest(multiChatRequest);
 
 		ChatResponse chatResponse = new ChatResponse();
 		chatResponse.setId(multiChatResponse.getId());
@@ -75,6 +107,7 @@ public class ChatGPTServiceImpl implements ChatGPTService {
 			completionChoice.setText(replyText(choice));
 			completionChoice.setIndex(choice.getIndex());
 			completionChoice.setFinishReason(choice.getFinishReason());
+			completionChoice.setLogprobs(choice.getLogprobs());
 			return completionChoice;
 		}).toList());
 
@@ -92,15 +125,24 @@ public class ChatGPTServiceImpl implements ChatGPTService {
 
 	@Override
 	public MultiChatResponse multiChatRequest(MultiChatRequest multiChatRequest) {
+		// A streamed answer arrives as events the service cannot read, after OpenAI has already billed it.
+		if (Boolean.TRUE.equals(multiChatRequest.getStream())) {
+			throw new UnsupportedSettingException("The service answers with one complete reply and cannot stream; leave stream out or set it to false.");
+		}
 		return this.getResponse(multiChatRequest, MultiChatResponse.class, chatgptProperties.getMulti().getUrl());
+	}
+
+	@Override
+	public String generateImage(String prompt) {
+		return this.generateImage(prompt, (String) null);
 	}
 
 	/**
 	 * Returns the image as base64 data. The current image models return base64 only, and no image URL.
 	 */
 	@Override
-	public String generateImage(String prompt) {
-		ImageRequest imageRequest = new ImageRequest(chatgptProperties.getImage().getModel(), prompt, null, null, null, null);
+	public String generateImage(String prompt, String quality) {
+		ImageRequest imageRequest = new ImageRequest(chatgptProperties.getImage().getModel(), prompt, null, null, quality, null, null);
 		ImageResponse imageResponse = this.generateImageResponse(imageRequest);
 
 		return imageResponse.getData().getFirst().getB64Json();
@@ -108,6 +150,11 @@ public class ChatGPTServiceImpl implements ChatGPTService {
 
 	@Override
 	public List<String> generateImage(String prompt, Integer n, ImageSize size, ImageFormat format) {
+		return this.generateImage(prompt, n, size, format, null);
+	}
+
+	@Override
+	public List<String> generateImage(String prompt, Integer n, ImageSize size, ImageFormat format, String quality) {
 		if (format.equals(ImageFormat.URL)) {
 			throw new ChatGPTException("The image models return base64 data only; request the BASE64 format instead.");
 		}
@@ -115,7 +162,7 @@ public class ChatGPTServiceImpl implements ChatGPTService {
 			throw new ChatGPTException("The image model does not accept " + size.getSize() + "; use a size such as 1024x1024 instead.");
 		}
 
-		ImageRequest imageRequest = new ImageRequest(chatgptProperties.getImage().getModel(), prompt, n, size.getSize(), null, null);
+		ImageRequest imageRequest = new ImageRequest(chatgptProperties.getImage().getModel(), prompt, n, size.getSize(), quality, null, null);
 		ImageResponse imageResponse = this.generateImageResponse(imageRequest);
 
 		List<String> images = new ArrayList<>();
@@ -127,6 +174,10 @@ public class ChatGPTServiceImpl implements ChatGPTService {
 
 	@Override
 	public ImageResponse generateImageResponse(ImageRequest imageRequest) {
+		// With no quality OpenAI picks one itself, and a 1024x1024 image can then cost over eight times the low price.
+		if (imageRequest.getQuality() == null || imageRequest.getQuality().isBlank()) {
+			imageRequest.setQuality(DEFAULT_IMAGE_QUALITY);
+		}
 		return this.getResponse(imageRequest, ImageResponse.class, chatgptProperties.getImage().getUrl());
 	}
 

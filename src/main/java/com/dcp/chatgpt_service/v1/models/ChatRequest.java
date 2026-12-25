@@ -1,11 +1,14 @@
 package com.dcp.chatgpt_service.v1.models;
 
+import com.fasterxml.jackson.annotation.JsonAnyGetter;
+import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -39,7 +42,8 @@ public class ChatRequest {
 
 	private Boolean echo;
 
-	private String stop;
+	/** A string or an array of strings. */
+	private Object stop;
 
 	@JsonProperty("presence_penalty")
 	private Double presencePenalty;
@@ -54,6 +58,25 @@ public class ChatRequest {
 	private Map<String, Integer> logitBias;
 
 	private String user;
+
+	@JsonProperty("max_completion_tokens")
+	private Integer maxCompletionTokens;
+
+	@JsonProperty("reasoning_effort")
+	private String reasoningEffort;
+
+	/** Fields a completions request does not have; the service sends on those that chat completions accepts. */
+	private final Map<String, Object> otherSettings = new LinkedHashMap<>();
+
+	@JsonAnyGetter
+	public Map<String, Object> getOtherSettings() {
+		return otherSettings;
+	}
+
+	@JsonAnySetter
+	public void setOtherSetting(String name, Object value) {
+		otherSettings.put(name, value);
+	}
 
 	public ChatRequest(String model, String prompt, Integer maxTokens, Double temperature, Double topP) {
 		this.model = model;

@@ -1,5 +1,6 @@
 package com.dcp.chatgpt_service.v1.models.chat;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -15,4 +16,7 @@ public class MultiResponseChoice {
 	private String finishReason;
 
 	private Integer index;
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	private Object logprobs;
 }
