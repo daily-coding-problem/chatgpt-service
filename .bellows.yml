@@ -9,7 +9,7 @@ profiles:
     executor: flox
     checks:
       build:
-        argv: [mvn, -B, -DskipTests, clean, install]
+        argv: [mvn, -B, -DskipTests, clean, package]
       test:
         argv: [mvn, -B, test, -Dspring.profiles.active=test]
         needs: [build]
