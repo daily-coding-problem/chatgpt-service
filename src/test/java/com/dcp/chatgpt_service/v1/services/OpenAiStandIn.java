@@ -11,6 +11,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,14 +26,16 @@ import java.util.regex.Pattern;
  * The model names are the ones OpenAI's published lists served when this stand-in was written
  * (https://developers.openai.com/api/docs/models and https://developers.openai.com/api/docs/deprecations).
  */
-final class OpenAiStandIn implements AutoCloseable {
-	static final String API_KEY = "test-key";
+public final class OpenAiStandIn implements AutoCloseable {
+	public static final String API_KEY = "test-key";
 	static final String CHAT_REPLY = "Hello from the stand-in";
 	static final String IMAGE_BASE64 = "aGVsbG8=";
 	static final long CREATED_UNIX_SECONDS = 1767225600L;
 
 	private static final JsonMapper JSON = JsonMapper.builder().findAndAddModules().build();
-	private static final Set<String> CHAT_MODELS = Set.of("gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-luna");
+	private static final Set<String> CHAT_MODELS = Set.of("gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-6.2-sol");
+	// https://developers.openai.com/api/docs/guides/reasoning
+	private static final Set<String> MODELS_REFUSING_NO_REASONING = Set.of("gpt-6.2-sol");
 	private static final Set<String> IMAGE_MODELS = Set.of("gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare");
 	private static final Set<String> CHAT_ROLES = Set.of("system", "user", "assistant");
 	private static final Set<String> REASONING_EFFORTS = Set.of("none", "low", "medium", "high", "xhigh", "max");
@@ -43,22 +46,22 @@ final class OpenAiStandIn implements AutoCloseable {
 	private final List<JsonNode> chatBodies = new CopyOnWriteArrayList<>();
 	private final List<JsonNode> imageBodies = new CopyOnWriteArrayList<>();
 
-	OpenAiStandIn() throws IOException {
+	public OpenAiStandIn() throws IOException {
 		server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
 		server.createContext("/v1/chat/completions", exchange -> handle(exchange, chatBodies, this::chatCompletion));
 		server.createContext("/v1/images/generations", exchange -> handle(exchange, imageBodies, this::imageGeneration));
 		server.start();
 	}
 
-	String baseUrl() {
+	public String baseUrl() {
 		return "http://127.0.0.1:" + server.getAddress().getPort();
 	}
 
-	List<JsonNode> chatBodies() {
+	public List<JsonNode> chatBodies() {
 		return chatBodies;
 	}
 
-	List<JsonNode> imageBodies() {
+	public List<JsonNode> imageBodies() {
 		return imageBodies;
 	}
 
@@ -86,11 +89,8 @@ final class OpenAiStandIn implements AutoCloseable {
 		if (body.has("max_tokens")) {
 			return new Reply(400, error("Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead."));
 		}
-		if (!body.has("max_completion_tokens")) {
-			return new Reply(400, error("Missing parameter: 'max_completion_tokens'."));
-		}
-		String reasoningEffort = body.path("reasoning_effort").asText("none");
-		if (!REASONING_EFFORTS.contains(reasoningEffort)) {
+		String reasoningEffort = body.path("reasoning_effort").asText("medium");
+		if (!REASONING_EFFORTS.contains(reasoningEffort) || (reasoningEffort.equals("none") && MODELS_REFUSING_NO_REASONING.contains(model))) {
 			return new Reply(400, error("Unsupported value for 'reasoning_effort': '" + reasoningEffort + "'."));
 		}
 		if (!body.path("messages").isArray() || body.path("messages").isEmpty()) {
@@ -104,22 +104,44 @@ final class OpenAiStandIn implements AutoCloseable {
 		}
 
 		// A limit this small is used up before any text, as reasoning tokens do when the limit is too low.
-		if (body.path("max_completion_tokens").asInt() < 10) {
-			return chatReply(model, "", "length");
+		if (body.has("tools")) {
+			return chatReply(toolCall(), "tool_calls", null, model);
 		}
-		return chatReply(model, CHAT_REPLY, "stop");
+		if (body.path("max_completion_tokens").asInt(Integer.MAX_VALUE) < 10) {
+			return chatReply(textMessage(""), "length", null, model);
+		}
+		return chatReply(textMessage(CHAT_REPLY), "stop", body.path("logprobs").asBoolean() ? logprobs() : null, model);
 	}
 
-	private static Reply chatReply(String model, String content, String finishReason) {
+	private static Map<String, Object> textMessage(String content) {
+		return Map.of("role", "assistant", "content", content);
+	}
+
+	/** An assistant message that calls a function has null content. */
+	private static Map<String, Object> toolCall() {
+		Map<String, Object> message = new HashMap<>();
+		message.put("role", "assistant");
+		message.put("content", null);
+		message.put("tool_calls", List.of(Map.of("id", "call_abc123", "type", "function",
+			"function", Map.of("name", "lookup", "arguments", "{}"))));
+		return message;
+	}
+
+	private static Map<String, Object> logprobs() {
+		return Map.of("content", List.of(Map.of("token", "Hello", "logprob", -0.25, "top_logprobs", List.of())));
+	}
+
+	private static Reply chatReply(Map<String, Object> message, String finishReason, Map<String, Object> logprobs, String model) {
+		Map<String, Object> choice = new HashMap<>(Map.of("index", 0, "message", message, "finish_reason", finishReason));
+		if (logprobs != null) {
+			choice.put("logprobs", logprobs);
+		}
 		return new Reply(200, json(Map.of(
 			"id", "chatcmpl-standin",
 			"object", "chat.completion",
 			"created", CREATED_UNIX_SECONDS,
 			"model", model,
-			"choices", List.of(Map.of(
-				"index", 0,
-				"message", Map.of("role", "assistant", "content", content),
-				"finish_reason", finishReason))
+			"choices", List.of(choice)
 		)));
 	}
 

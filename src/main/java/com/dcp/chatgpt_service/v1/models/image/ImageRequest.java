@@ -21,6 +21,9 @@ public class ImageRequest {
 	private Integer n;
 	private String size;
 
+	/** How much detail the image is rendered with, which sets most of its price. The service sends low when none is given. */
+	private String quality;
+
 	@JsonProperty("response_format")
 	private String responseFormat;
 

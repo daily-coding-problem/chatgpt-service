@@ -28,6 +28,11 @@ public interface ChatGPTService {
 	String generateImage(String prompt);
 
 	/**
+	 * @param quality The rendering quality, such as low, medium or high. Low when null.
+	 */
+	String generateImage(String prompt, String quality);
+
+	/**
 	 * @param prompt A text description of the desired image(s). The maximum length is 1000 characters.
 	 * @param n      The number of images to generate. Must be between 1 and 10.
 	 * @param size   The size of the generated images. Must be one of ImageFormat.SMALL("256x256"), ImageFormat.MEDIUM("512x512"), ImageFormat.LARGE("1024x1024").
@@ -35,6 +40,11 @@ public interface ChatGPTService {
 	 * @return image url/base64 list
 	 */
 	List<String> generateImage(String prompt, Integer n, ImageSize size, ImageFormat format);
+
+	/**
+	 * @param quality The rendering quality, such as low, medium or high. Low when null.
+	 */
+	List<String> generateImage(String prompt, Integer n, ImageSize size, ImageFormat format, String quality);
 
 	ImageResponse generateImageResponse(ImageRequest imageRequest);
 }
