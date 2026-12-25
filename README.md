@@ -1,4 +1,4 @@
-# ChatGPT Service [![Java CI with Maven](https://github.com/daily-coding-problem/chatgpt-springboot-starter/actions/workflows/maven.yml/badge.svg)](https://github.com/daily-coding-problem/chatgpt-springboot-starter/actions/workflows/maven.yml)
+# ChatGPT Service
 [![License: PolyForm Shield 1.0.0](https://img.shields.io/badge/License-PolyForm%20Shield%201.0.0-blue.svg)](https://polyformproject.org/licenses/shield/1.0.0/)
 
 ![Docker](https://img.shields.io/badge/-Docker-2496ED?style=flat-square&logo=Docker&logoColor=white)
@@ -86,13 +86,13 @@ Run the tests with the following command:
 mvn test -Dspring.profiles.active=test
 ```
 
-### Test the GitHub Actions via _Docker_
-
-To test the GitHub Actions via _Docker_, execute the following:
+The merge check runs locally with [Bellows](https://github.com/cinderwood-labs/bellows), which builds the project with Maven and then runs the tests with the `test` profile on Temurin 22, using the [Flox](https://flox.dev) environment in this repository:
 
 ```sh
-docker compose down -v && docker compose up --build github-action-maven-test
+bellows verify --repository daily-coding-problem/chatgpt-service --base origin/main --profile local
 ```
+
+It replaces a hosted GitHub Actions workflow and differs from it in three ways: nothing starts it by itself on a push or pull request, no result is shown beside a pull request, and it runs on the computer you start it on rather than on Ubuntu.
 
 ## License
 
