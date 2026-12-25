@@ -15,7 +15,7 @@ public class ChatGPTProperties {
 
 	private String url = "https://api.openai.com/v1/completions";
 
-	private String model = Models.GPT3.getModel();
+	private String model = Models.CHAT.getModel();
 
 	private Integer maxTokens = 500;
 

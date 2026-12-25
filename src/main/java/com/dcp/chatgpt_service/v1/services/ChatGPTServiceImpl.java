@@ -1,8 +1,10 @@
 package com.dcp.chatgpt_service.v1.services;
 
 import com.dcp.chatgpt_service.v1.config.ChatGPTProperties;
+import com.dcp.chatgpt_service.v1.exceptions.ChatGPTException;
 import com.dcp.chatgpt_service.v1.models.ChatRequest;
 import com.dcp.chatgpt_service.v1.models.ChatResponse;
+import com.dcp.chatgpt_service.v1.models.chat.ChatRole;
 import com.dcp.chatgpt_service.v1.models.chat.MultiChatMessage;
 import com.dcp.chatgpt_service.v1.models.chat.MultiChatRequest;
 import com.dcp.chatgpt_service.v1.models.chat.MultiChatResponse;
@@ -32,12 +34,17 @@ public class ChatGPTServiceImpl implements ChatGPTService {
 		this.authorization = "Bearer " + chatgptProperties.getApiKey();
 	}
 
+	/**
+	 * Sends one user message to the chat completions endpoint. The legacy completions endpoint only serves
+	 * completions-only models, which OpenAI has retired.
+	 */
 	@Override
 	public String sendMessage(String message) {
-		ChatRequest chatRequest = new ChatRequest(chatgptProperties.getModel(), message, chatgptProperties.getMaxTokens(), chatgptProperties.getTemperature(), chatgptProperties.getTopP());
-		ChatResponse chatResponse = this.sendChatRequest(chatRequest);
+		List<MultiChatMessage> messages = List.of(new MultiChatMessage(ChatRole.USER, message));
+		MultiChatRequest multiChatRequest = new MultiChatRequest(chatgptProperties.getModel(), messages, chatgptProperties.getMaxTokens(), chatgptProperties.getTemperature(), chatgptProperties.getTopP());
+		MultiChatResponse multiChatResponse = this.getResponse(multiChatRequest, MultiChatResponse.class, chatgptProperties.getMulti().getUrl());
 
-		return chatResponse.getChoices().getFirst().getText();
+		return multiChatResponse.getChoices().getFirst().getMessage().getContent();
 	}
 
 	@Override
@@ -58,30 +65,31 @@ public class ChatGPTServiceImpl implements ChatGPTService {
 		return this.getResponse(multiChatRequest, MultiChatResponse.class, chatgptProperties.getMulti().getUrl());
 	}
 
+	/**
+	 * Returns the image as base64 data. The current image models return base64 only, and no image URL.
+	 */
 	@Override
 	public String generateImage(String prompt) {
-		ImageRequest imageRequest = new ImageRequest(prompt, null, null, null, null);
+		ImageRequest imageRequest = new ImageRequest(chatgptProperties.getImage().getModel(), prompt, null, null, null, null);
 		ImageResponse imageResponse = this.generateImageResponse(imageRequest);
 
-		return imageResponse.getData().getFirst().getUrl();
+		return imageResponse.getData().getFirst().getB64Json();
 	}
 
 	@Override
 	public List<String> generateImage(String prompt, Integer n, ImageSize size, ImageFormat format) {
-		ImageRequest imageRequest = new ImageRequest(prompt, n, size.getSize(), format.getFormat(), null);
+		if (format.equals(ImageFormat.URL)) {
+			throw new ChatGPTException("The image models return base64 data only; request the BASE64 format instead.");
+		}
+
+		ImageRequest imageRequest = new ImageRequest(chatgptProperties.getImage().getModel(), prompt, n, size.getSize(), null, null);
 		ImageResponse imageResponse = this.generateImageResponse(imageRequest);
 
-		List<String> urls = new ArrayList<>();
+		List<String> images = new ArrayList<>();
 
-		imageResponse.getData().forEach(imageData -> {
-			if (format.equals(ImageFormat.URL)) {
-				urls.add(imageData.getUrl());
-			} else {
-				urls.add(imageData.getB64Json());
-			}
-		});
+		imageResponse.getData().forEach(imageData -> images.add(imageData.getB64Json()));
 
-		return urls;
+		return images;
 	}
 
 	@Override

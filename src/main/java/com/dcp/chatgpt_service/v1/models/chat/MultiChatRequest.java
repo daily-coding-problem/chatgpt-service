@@ -23,11 +23,10 @@ public class MultiChatRequest {
 	private List<MultiChatMessage> messages;
 
 	/**
-	 * The maximum number of tokens to generate in the completion.
-	 * The token count of your prompt plus max_tokens cannot exceed the model's context length.
-	 * Most models have a context length of 2048 tokens (except for the newest models, which support 4096).
+	 * The maximum number of tokens to generate, including reasoning tokens, sent as max_completion_tokens.
+	 * OpenAI deprecates max_tokens, and some reasoning models reject it.
 	 */
-	@JsonProperty("max_tokens")
+	@JsonProperty("max_completion_tokens")
 	private Integer maxTokens;
 
 	private Double temperature;
