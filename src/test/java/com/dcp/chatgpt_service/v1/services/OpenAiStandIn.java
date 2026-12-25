@@ -35,6 +35,7 @@ final class OpenAiStandIn implements AutoCloseable {
 	private static final Set<String> CHAT_MODELS = Set.of("gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-luna");
 	private static final Set<String> IMAGE_MODELS = Set.of("gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare");
 	private static final Set<String> CHAT_ROLES = Set.of("system", "user", "assistant");
+	private static final Set<String> REASONING_EFFORTS = Set.of("none", "low", "medium", "high", "xhigh", "max");
 	private static final Set<String> STANDARD_IMAGE_SIZES = Set.of("auto", "1024x1024", "1024x1536", "1536x1024");
 	private static final Pattern CUSTOM_IMAGE_SIZE = Pattern.compile("(\\d+)x(\\d+)");
 
@@ -88,6 +89,10 @@ final class OpenAiStandIn implements AutoCloseable {
 		if (!body.has("max_completion_tokens")) {
 			return new Reply(400, error("Missing parameter: 'max_completion_tokens'."));
 		}
+		String reasoningEffort = body.path("reasoning_effort").asText("none");
+		if (!REASONING_EFFORTS.contains(reasoningEffort)) {
+			return new Reply(400, error("Unsupported value for 'reasoning_effort': '" + reasoningEffort + "'."));
+		}
 		if (!body.path("messages").isArray() || body.path("messages").isEmpty()) {
 			return new Reply(400, error("'messages' must be a non-empty array."));
 		}
@@ -98,14 +103,22 @@ final class OpenAiStandIn implements AutoCloseable {
 			}
 		}
 
+		// A limit this small is used up before any text, as reasoning tokens do when the limit is too low.
+		if (body.path("max_completion_tokens").asInt() < 10) {
+			return chatReply(model, "", "length");
+		}
+		return chatReply(model, CHAT_REPLY, "stop");
+	}
+
+	private static Reply chatReply(String model, String content, String finishReason) {
 		return new Reply(200, json(Map.of(
 			"id", "chatcmpl-standin",
 			"object", "chat.completion",
 			"model", model,
 			"choices", List.of(Map.of(
 				"index", 0,
-				"message", Map.of("role", "assistant", "content", CHAT_REPLY),
-				"finish_reason", "stop"))
+				"message", Map.of("role", "assistant", "content", content),
+				"finish_reason", finishReason))
 		)));
 	}
 
@@ -135,7 +148,10 @@ final class OpenAiStandIn implements AutoCloseable {
 		return new Reply(200, json(Map.of("created", CREATED_UNIX_SECONDS, "data", data)));
 	}
 
-	/** Standard sizes, or custom WIDTHxHEIGHT sizes whose edges are multiples of 16 and at most 3840 pixels. */
+	/**
+	 * Auto or a standard size, or a custom WIDTHxHEIGHT size: edges multiples of 16 and at most 3840 pixels,
+	 * an aspect ratio from 1:3 to 3:1, and 655,360 to 8,294,400 pixels in total.
+	 */
 	private static boolean acceptedImageSize(String size) {
 		if (STANDARD_IMAGE_SIZES.contains(size)) {
 			return true;
@@ -144,12 +160,12 @@ final class OpenAiStandIn implements AutoCloseable {
 		if (!matcher.matches()) {
 			return false;
 		}
-		for (int edge : new int[]{Integer.parseInt(matcher.group(1)), Integer.parseInt(matcher.group(2))}) {
-			if (edge % 16 != 0 || edge > 3840) {
-				return false;
-			}
-		}
-		return true;
+		long width = Long.parseLong(matcher.group(1));
+		long height = Long.parseLong(matcher.group(2));
+		long pixels = width * height;
+		return width % 16 == 0 && height % 16 == 0 && width <= 3840 && height <= 3840
+			&& width <= 3 * height && height <= 3 * width
+			&& pixels >= 655_360 && pixels <= 8_294_400;
 	}
 
 	private static String error(String message) {

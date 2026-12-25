@@ -2,6 +2,8 @@ package com.dcp.chatgpt_service.v1.services;
 
 import com.dcp.chatgpt_service.v1.config.ChatGPTProperties;
 import com.dcp.chatgpt_service.v1.exceptions.ChatGPTException;
+import com.dcp.chatgpt_service.v1.models.ChatRequest;
+import com.dcp.chatgpt_service.v1.models.ChatResponse;
 import com.dcp.chatgpt_service.v1.models.chat.ChatRole;
 import com.dcp.chatgpt_service.v1.models.chat.MultiChatMessage;
 import com.dcp.chatgpt_service.v1.models.image.ImageFormat;
@@ -11,6 +13,7 @@ import com.dcp.chatgpt_service.v1.models.image.ImageSize;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
 import java.io.IOException;
@@ -21,18 +24,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * Runs the service against OpenAiStandIn, so a model name, request field or role that OpenAI would refuse fails here.
+ * Runs the service against OpenAiStandIn, so a model name, request field, size or role that OpenAI would refuse fails here.
  */
 public class ChatGPTServiceImplTest {
 
 	private OpenAiStandIn openAi;
+	private ChatGPTProperties properties;
 	private ChatGPTServiceImpl service;
 
 	@BeforeEach
 	public void setUp() throws IOException {
 		openAi = new OpenAiStandIn();
 
-		ChatGPTProperties properties = new ChatGPTProperties();
+		properties = new ChatGPTProperties();
 		properties.setApiKey(OpenAiStandIn.API_KEY);
 		properties.getMulti().setUrl(openAi.baseUrl() + "/v1/chat/completions");
 		properties.getImage().setUrl(openAi.baseUrl() + "/v1/images/generations");
@@ -45,12 +49,21 @@ public class ChatGPTServiceImplTest {
 	}
 
 	@Test
-	public void sendMessageUsesCurrentChatModelWithLowercaseUserRole() {
+	public void sendMessageUsesCurrentChatModelWithLowercaseUserRoleAndNoReasoning() {
 		String response = service.sendMessage("Say hello");
 
 		assertEquals(OpenAiStandIn.CHAT_REPLY, response);
 		assertEquals("gpt-5.6-terra", openAi.chatBodies().getFirst().path("model").asText());
 		assertEquals("user", openAi.chatBodies().getFirst().path("messages").get(0).path("role").asText());
+		assertEquals("none", openAi.chatBodies().getFirst().path("reasoning_effort").asText());
+	}
+
+	@Test
+	public void sendChatRequestAnswersThroughChatCompletionsWithCompletionShape() {
+		ChatResponse response = service.sendChatRequest(new ChatRequest(null, "Say hello", 500, 1.0, 1.0));
+
+		assertEquals(OpenAiStandIn.CHAT_REPLY, response.getChoices().getFirst().getText());
+		assertEquals("gpt-5.6-terra", openAi.chatBodies().getFirst().path("model").asText());
 	}
 
 	@Test
@@ -58,6 +71,15 @@ public class ChatGPTServiceImplTest {
 		String response = service.multiChat(List.of(new MultiChatMessage(ChatRole.USER, "Hi")));
 
 		assertEquals(OpenAiStandIn.CHAT_REPLY, response);
+	}
+
+	@Test
+	public void replyCutOffByOutputLimitBeforeAnyTextIsAnError() {
+		properties.setMaxTokens(5);
+
+		ChatGPTException exception = assertThrows(ChatGPTException.class, () -> service.sendMessage("Say hello"));
+
+		assertEquals("The reply reached the output limit before any text was produced; raise the max tokens setting.", exception.getMessage());
 	}
 
 	@Test
@@ -70,10 +92,25 @@ public class ChatGPTServiceImplTest {
 
 	@Test
 	public void generateImagesReturnsOneBase64ImagePerRequestedImage() {
-		List<String> images = service.generateImage("A fox in snow", 2, ImageSize.SMALL, ImageFormat.BASE64);
+		List<String> images = service.generateImage("A fox in snow", 2, ImageSize.LARGE, ImageFormat.BASE64);
 
 		assertEquals(List.of(OpenAiStandIn.IMAGE_BASE64, OpenAiStandIn.IMAGE_BASE64), images);
-		assertEquals("256x256", openAi.imageBodies().getFirst().path("size").asText());
+		assertEquals("1024x1024", openAi.imageBodies().getFirst().path("size").asText());
+	}
+
+	@Test
+	public void generateImagesRefusesSizesTheImageModelDoesNotAcceptBeforeCallingOpenAi() {
+		assertThrows(ChatGPTException.class, () -> service.generateImage("A fox in snow", 1, ImageSize.SMALL, ImageFormat.BASE64));
+		assertThrows(ChatGPTException.class, () -> service.generateImage("A fox in snow", 1, ImageSize.MEDIUM, ImageFormat.BASE64));
+
+		assertEquals(List.of(), openAi.imageBodies());
+	}
+
+	@Test
+	public void standInRefusesASizeTheImageModelDoesNotAccept() {
+		ImageRequest request = new ImageRequest("gpt-image-2.6-flare", "A fox in snow", 1, "256x256", null, null);
+
+		assertThrows(HttpClientErrorException.class, () -> service.generateImageResponse(request));
 	}
 
 	@Test

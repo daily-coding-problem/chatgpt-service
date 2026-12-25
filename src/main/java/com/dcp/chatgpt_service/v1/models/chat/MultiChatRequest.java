@@ -51,6 +51,13 @@ public class MultiChatRequest {
 
 	private String user;
 
+	/**
+	 * How much the model reasons before answering, sent as reasoning_effort. "none" is the lowest value
+	 * gpt-5.6-terra accepts, and leaves the whole output limit for the reply.
+	 */
+	@JsonProperty("reasoning_effort")
+	private String reasoningEffort;
+
 	public MultiChatRequest(String model, List<MultiChatMessage> messages, Integer maxTokens, Double temperature, Double topP) {
 		this.model = model;
 		this.messages = messages;

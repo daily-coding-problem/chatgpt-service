@@ -12,6 +12,8 @@ public class MultiChatProperties {
 
 	private String model = Models.CHAT.getModel();
 
+	private String reasoningEffort = "none";
+
 	private Integer maxTokens = 500;
 
 	private Double temperature = 1.0;
