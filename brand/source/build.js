@@ -11,6 +11,9 @@ const OUT = path.join(HERE, 'out');
 const W = 1600;
 const H = 800;
 const KEY = 'made-up-key';
+const CHAT_MODEL = 'gpt-5.6-terra';
+const CHAT = '/v1/chat/completions';
+const IMAGES = '/v1/images/generations';
 
 const json = value => ({ type: 'application/json', body: value });
 const text = value => ({ type: 'text/plain', body: value });
@@ -19,32 +22,32 @@ const messages = list => '[\n' + list.map(([role, content]) => `  ${JSON.stringi
 // `calls` is the OpenAI path the service must call for the request to count as taken.
 const ITEMS = [
   { label: 'Send a message', caption: 'Plain text, or a completion request as JSON', requests: [
-    { path: 'sendMessage', calls: '/v1/completions', ...text('Explain recursion in one sentence.') },
-    { path: 'sendChatRequest', calls: '/v1/completions',
-      ...json('{\n  "model": "your-model",\n  "prompt": "Name a sorting algorithm.",\n  "max_tokens": 50\n}') },
+    { path: 'sendMessage', calls: CHAT, ...text('Explain recursion in one sentence.') },
+    { path: 'sendChatRequest', calls: CHAT,
+      ...json('{\n  "prompt": "Name a sorting algorithm.",\n  "max_tokens": 50\n}') },
   ] },
   { label: 'Continue a chat', caption: 'Every request carries the conversation so far', requests: [
-    { path: 'multiChat', calls: '/v1/chat/completions', ...json(messages([
-      ['USER', 'What is a stack?'], ['ASSISTANT', 'A last in, first out list.'], ['USER', 'And a queue?']])) },
-    { path: 'multiChatRequest', calls: '/v1/chat/completions',
-      ...json('{\n  "model": "your-model",\n  "messages": [{ "role": "USER", "content": "Hi" }]\n}') },
+    { path: 'multiChat', calls: CHAT, ...json(messages([
+      ['user', 'What is a stack?'], ['assistant', 'A last in, first out list.'], ['user', 'And a queue?']])) },
+    { path: 'multiChatRequest', calls: CHAT,
+      ...json(`{\n  "model": "${CHAT_MODEL}",\n  "messages": [{ "role": "user", "content": "Hi" }]\n}`) },
   ] },
   { label: 'Make an image', caption: 'A prompt alone, or with a count, size and format', requests: [
-    { path: 'generateImage', calls: '/v1/images/generations', ...text('A lighthouse at dusk, in watercolor') },
-    { path: 'generateImages?prompt=A%20lighthouse&n=2&size=SMALL&format=URL', calls: '/v1/images/generations' },
+    { path: 'generateImage', calls: IMAGES, ...text('A lighthouse at dusk, in watercolor') },
+    { path: 'generateImages?prompt=A%20lighthouse&n=2&size=LARGE&format=BASE64', calls: IMAGES },
   ] },
 ];
 
 // Answers just enough for the service to finish a request. Nothing it says reaches the banner.
 function standIn(seen) {
   const answers = {
-    '/v1/completions': { choices: [{ text: '-' }] },
-    '/v1/chat/completions': { choices: [{ message: { content: '-' } }] },
-    '/v1/images/generations': { data: [{ url: '-' }] },
+    [CHAT]: { choices: [{ message: { role: 'assistant', content: '-' } }] },
+    [IMAGES]: { data: [{ b64_json: '-' }] },
   };
   return http.createServer((req, res) => {
-    req.resume().on('end', () => {
-      seen.push({ path: req.url, authorization: req.headers.authorization });
+    let body = '';
+    req.on('data', chunk => { body += chunk; }).on('end', () => {
+      seen.push({ path: req.url, authorization: req.headers.authorization, model: JSON.parse(body).model });
       res.writeHead(answers[req.url] ? 200 : 404, { 'content-type': 'application/json' });
       res.end(JSON.stringify(answers[req.url] || {}));
     });
@@ -57,9 +60,8 @@ function startService(openai) {
   const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin/java') : 'java';
   const child = spawn(java, ['-jar', path.join(ROOT, 'target/ChatGPTService.jar'),
     '--server.address=127.0.0.1', '--server.port=0',
-    `--chatgpt.url=${openai}/v1/completions`,
-    `--chatgpt.multi.url=${openai}/v1/chat/completions`,
-    `--chatgpt.image.url=${openai}/v1/images/generations`], { cwd: OUT, env, stdio: ['ignore', 'pipe', 'inherit'] });
+    `--chatgpt.multi.url=${openai}${CHAT}`,
+    `--chatgpt.image.url=${openai}${IMAGES}`], { cwd: OUT, env, stdio: ['ignore', 'pipe', 'inherit'] });
   const port = new Promise((resolve, reject) => {
     let log = '';
     const timer = setTimeout(() => reject(new Error('The service did not start:\n' + log)), 60000);
@@ -88,7 +90,8 @@ async function runService() {
       const res = await fetch(url, {
         method: 'POST', body: request.body, headers: request.type ? { 'content-type': request.type } : {} });
       const call = seen[before];
-      if (!res.ok || call?.path !== request.calls || call.authorization !== `Bearer ${KEY}`) {
+      const model = request.calls !== CHAT || call?.model === CHAT_MODEL;
+      if (!res.ok || call?.path !== request.calls || call.authorization !== `Bearer ${KEY}` || !model) {
         throw new Error(`${request.path} was not taken (status ${res.status}); the banner would be wrong.`);
       }
       console.log(`Taken: POST /api/v1/chatgpt/${request.path}`);
@@ -152,6 +155,7 @@ ${ITEMS.map((x, j) => `<div class="item${j === i ? ' on' : ''}">${x.label}</div>
 };
 
 async function draw() {
+  let seconds = 0;
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME, headless: 'shell', args: ['--hide-scrollbars'] });
   try {
     const page = await browser.newPage();
@@ -171,10 +175,11 @@ async function draw() {
     let list = '';
     let frame = 0;
     for (let i = 0; i < ITEMS.length; i++) {
-      for (const [shown, seconds] of [[0.15, 0.35], [0.45, 0.3], [0.75, 0.3], [1, 2.8]]) {
+      for (const [shown, duration] of [[0.15, 0.35], [0.45, 0.3], [0.75, 0.3], [1, 2.8]]) {
         const name = `${String(frame++).padStart(3, '0')}.png`;
         await shot(i, shown, name);
-        list += `file '${name}'\nduration ${seconds}\n`;
+        list += `file '${name}'\nduration ${duration}\n`;
+        seconds += duration;
       }
     }
     // The concat demuxer ignores the last duration unless the last frame is listed again.
@@ -185,7 +190,8 @@ async function draw() {
   }
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-i', path.join(OUT, 'list.txt'), '-vf',
     'fps=10,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',
-    '-loop', '0', path.join(OUT, 'banner.gif')], { stdio: 'inherit' });
+    // Without -t the repeated last frame holds the last view longer than the others.
+    '-t', String(seconds), '-loop', '0', path.join(OUT, 'banner.gif')], { stdio: 'inherit' });
 }
 
 async function main() {
